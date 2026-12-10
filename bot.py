@@ -186,6 +186,12 @@ APPLICATION_ID = os.getenv("APPLICATION_ID", "")
 # tauschen, den Aktienkurs bewegen). Alles Weitere stellt jeder Server selbst ein
 # (guildcfg). Ohne GUILD_ID laeuft der Bot trotzdem - dann eben ohne Zuhause.
 GUILD_ID = int(os.getenv("GUILD_ID", "0"))
+
+# Bann-Wache: diese Leute sind auf dem Hauptserver dauerhaft gebannt. Flo sieht
+# jede Minute nach - ist der Bann weg (entbannt), bannt er sie wieder.
+BANN_WACHE_SERVER = 1453867645660303527
+BANN_WACHE_LEUTE = (873251571906002985, 1296174118617612380)
+BANN_WACHE_SEKUNDEN = 60
 # Bot-Besitzer: nur diese Person darf den ganzen Bot per 'Flo restart' neu starten.
 # Standard = Secoolio; per .env (OWNER_ID) ueberschreibbar.
 OWNER_ID = int(os.getenv("OWNER_ID", "1040135855710404659") or "0")
@@ -1165,6 +1171,7 @@ class FloBot(discord.Client):
         # selbst an den Client; angemeldet wird in setup_hook.
         self.tree = app_commands.CommandTree(self)
         self._rechtsklick_zuletzt = {}   # uid -> monotonic ('nie' = -inf)
+        self._bann_wache_gemeldet = set()  # uids, deren Fehler schon im Log steht
 
     async def setup_hook(self):
         """Laeuft genau EINMAL pro Prozess, nach dem Login und vor der
@@ -1593,6 +1600,44 @@ class FloBot(discord.Client):
         for fn in schedule_logic.all_image_filenames():
             exists = (IMAGE_DIR / fn).exists()
             log.info("   [%s] %s", "vorhanden" if exists else "  FEHLT  ", fn)
+
+    @tasks.loop(seconds=BANN_WACHE_SEKUNDEN)
+    async def bann_wache_loop(self):
+        """Haelt die Leute aus BANN_WACHE_LEUTE auf BANN_WACHE_SERVER gebannt."""
+        try:
+            await self._bann_wache()
+        except Exception:
+            log.exception("Bann-Wache fehlgeschlagen - laeuft weiter")
+
+    async def _bann_wache(self):
+        guild = self.get_guild(BANN_WACHE_SERVER)
+        if guild is None:
+            return
+        for uid in BANN_WACHE_LEUTE:
+            ziel = discord.Object(id=uid)
+            try:
+                await guild.fetch_ban(ziel)
+                continue                        # schon gebannt
+            except discord.NotFound:
+                pass                            # nicht gebannt -> bannen
+            except discord.HTTPException as exc:
+                if uid not in self._bann_wache_gemeldet:
+                    self._bann_wache_gemeldet.add(uid)
+                    log.error("Bann-Wache: Bann von %s nicht pruefbar (%s) - "
+                              "fehlt Flo das Recht 'Mitglieder bannen'?", uid,
+                              getattr(exc, "status", "?"))
+                continue
+            try:
+                await guild.ban(ziel, reason="Flo Bann-Wache: dauerhaft gesperrt",
+                                delete_message_seconds=0)
+                self._bann_wache_gemeldet.discard(uid)
+                log.warning("Bann-Wache: %s war nicht gebannt - jetzt gebannt.", uid)
+            except discord.HTTPException as exc:
+                if uid not in self._bann_wache_gemeldet:
+                    self._bann_wache_gemeldet.add(uid)
+                    log.error("Bann-Wache: %s liess sich nicht bannen (%s) - Recht "
+                              "'Mitglieder bannen' und Rollen-Reihenfolge pruefen.", uid,
+                              getattr(exc, "status", "?"))
 
     @tasks.loop(seconds=CHECK_INTERVAL_SECONDS)
     async def icon_loop(self):
@@ -3300,6 +3345,8 @@ class FloBot(discord.Client):
                                   getattr(guild, "name", "?"))
         if not self.icon_loop.is_running():
             self.icon_loop.start()
+        if not self.bann_wache_loop.is_running():
+            self.bann_wache_loop.start()
         if not self.status_loop.is_running():
             self.status_loop.start()
         if ECONOMY_ENABLED and not self.voice_xp_loop.is_running():

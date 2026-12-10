@@ -514,3 +514,44 @@ def test_moderation_grenzen_gelten_je_server():
 
 if __name__ == "__main__":
     run(globals())
+
+
+def test_bann_wache_bannt_wer_nicht_gebannt_ist():
+    """Die Bann-Wache: wer schon gebannt ist, bleibt in Ruhe; wer (wieder)
+    frei ist, wird gebannt. Ohne Recht steht der Fehler nur einmal im Log."""
+    import bot
+    import discord
+    a, b = bot.BANN_WACHE_LEUTE
+    gebannt, versucht = {a}, []
+
+    class _Server:
+        id = bot.BANN_WACHE_SERVER
+        verboten = False
+
+        async def fetch_ban(self, wer):
+            if wer.id in gebannt:
+                return SimpleNamespace(user=wer)
+            raise discord.NotFound(SimpleNamespace(status=404, reason="x"), "Unknown Ban")
+
+        async def ban(self, wer, *, reason=None, delete_message_seconds=None):
+            versucht.append(wer.id)
+            if self.verboten:
+                raise discord.Forbidden(SimpleNamespace(status=403, reason="x"), "nope")
+            gebannt.add(wer.id)
+
+    server = _Server()
+    wache = SimpleNamespace(get_guild=lambda gid: server if gid == server.id else None,
+                            _bann_wache_gemeldet=set())
+    asyncio.run(bot.FloBot._bann_wache(wache))
+    assert versucht == [b] and gebannt == {a, b}
+    asyncio.run(bot.FloBot._bann_wache(wache))          # beide gebannt: nichts
+    assert versucht == [b]
+    gebannt.clear()                                     # jemand hat entbannt
+    server.verboten = True
+    asyncio.run(bot.FloBot._bann_wache(wache))
+    asyncio.run(bot.FloBot._bann_wache(wache))
+    assert versucht == [b, a, b, a, b] and wache._bann_wache_gemeldet == {a, b}
+    # Anderer Server / Flo nicht drauf: nichts.
+    wache.get_guild = lambda gid: None
+    asyncio.run(bot.FloBot._bann_wache(wache))
+    assert len(versucht) == 5
