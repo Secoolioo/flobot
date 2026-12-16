@@ -190,7 +190,7 @@ GUILD_ID = int(os.getenv("GUILD_ID", "0"))
 # Bann-Wache: diese Leute sind auf dem Hauptserver dauerhaft gebannt. Flo sieht
 # jede Minute nach - ist der Bann weg (entbannt), bannt er sie wieder.
 BANN_WACHE_SERVER = 1453867645660303527
-BANN_WACHE_LEUTE = (873251571906002985, 1296174118617612380)
+BANN_WACHE_LEUTE = (1296174118617612380,)
 BANN_WACHE_SEKUNDEN = 60
 # Bot-Besitzer: nur diese Person darf den ganzen Bot per 'Flo restart' neu starten.
 # Standard = Secoolio; per .env (OWNER_ID) ueberschreibbar.

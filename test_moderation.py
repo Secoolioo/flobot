@@ -521,7 +521,18 @@ def test_bann_wache_bannt_wer_nicht_gebannt_ist():
     frei ist, wird gebannt. Ohne Recht steht der Fehler nur einmal im Log."""
     import bot
     import discord
-    a, b = bot.BANN_WACHE_LEUTE
+    # txuq ist raus, der andere bleibt drin.
+    assert bot.BANN_WACHE_LEUTE == (1296174118617612380,)
+    a, b = 111, 222
+    echte = bot.BANN_WACHE_LEUTE
+    bot.BANN_WACHE_LEUTE = (a, b)
+    try:
+        _bann_wache_ablauf(bot, discord, a, b)
+    finally:
+        bot.BANN_WACHE_LEUTE = echte
+
+
+def _bann_wache_ablauf(bot, discord, a, b):
     gebannt, versucht = {a}, []
 
     class _Server:
